@@ -38,7 +38,7 @@ func handleCreateSymlink(w http.ResponseWriter, r *http.Request) {
 
 	link, src, err := CreateNginxSymlink(req.Src, req.Dist, req.Name)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeError(w, statusFor(err), err.Error())
 		return
 	}
 
@@ -74,7 +74,13 @@ func CreateNginxSymlink(src, dist, name string) (linkPath string, absSrc string,
 		}
 		return "", "", fmt.Errorf("stat src: %w", err)
 	}
-	if err := os.MkdirAll(absDist, 0o755); err != nil {
+	if err := checkAllowed(absSrc); err != nil {
+		return "", "", err
+	}
+	if err := checkAllowed(absDist); err != nil {
+		return "", "", err
+	}
+	if err := mkdirAllLikeParent(absDist); err != nil {
 		return "", "", fmt.Errorf("create dist: %w", err)
 	}
 

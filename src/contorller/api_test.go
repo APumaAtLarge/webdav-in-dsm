@@ -351,7 +351,11 @@ func tempDir(t *testing.T) (string, func()) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Links may only go within the test's own directory.
+	previousRoots := allowedRoots
+	allowedRoots = []string{dir}
 	return dir, func() {
+		allowedRoots = previousRoots
 		if err := os.RemoveAll(dir); err != nil {
 			t.Fatal(err)
 		}

@@ -1,6 +1,6 @@
 
 # 阶段 1: 编译阶段
-FROM debian:bullseye-slim AS builder
+FROM debian:bookworm-slim AS builder
 
 # 安装构建依赖
 RUN apt-get update && apt-get install -y \
@@ -43,7 +43,7 @@ RUN cd nginx-${NGINX_VERSION} \
     && make install
 
 # 阶段 2: 编译 Go 接口
-FROM golang:1.22-bullseye AS go-builder
+FROM golang:1.22-bookworm AS go-builder
 
 WORKDIR /src
 COPY go.mod ./
@@ -52,13 +52,13 @@ COPY src ./src
 RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o /out/link-api ./src
 
 # 阶段 3: 运行阶段
-FROM debian:bullseye-slim
+FROM debian:bookworm-slim
 
 # 安装运行所需的库
 RUN apt-get update && apt-get install -y \
     libpcre3 \
     zlib1g \
-    libssl1.1 \
+    libssl3 \
     && rm -rf /var/lib/apt/lists/*
 
 # 创建 GID=1111 的组和 UID=1111 的用户

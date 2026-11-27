@@ -2,6 +2,7 @@ package contorller
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -26,4 +27,13 @@ func getenv(key, fallback string) string {
 		return value
 	}
 	return fallback
+}
+
+// statusFor is 403 for a path outside the allowed roots, 400 for anything else
+// wrong with a link request.
+func statusFor(err error) int {
+	if errors.Is(err, errPathNotAllowed) {
+		return http.StatusForbidden
+	}
+	return http.StatusBadRequest
 }

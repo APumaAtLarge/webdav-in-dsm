@@ -8,12 +8,18 @@ on:
       - Dockerfile
       - nginx.conf
       - scripts/generate-htpasswd.sh
+      - scripts/docker-entrypoint.sh
+      - go.mod
+      - src/**
       - .github/workflows/docker-image.yml
   pull_request:
     paths:
       - Dockerfile
       - nginx.conf
       - scripts/generate-htpasswd.sh
+      - scripts/docker-entrypoint.sh
+      - go.mod
+      - src/**
       - .github/workflows/docker-image.yml
   workflow_dispatch:
 

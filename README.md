@@ -37,7 +37,7 @@ BASIC_AUTH_USER=admin BASIC_AUTH_PASSWORD=password1 sh scripts/generate-htpasswd
 directory:
 
 ```bash
-go run ./src
+LINK_ROOTS=/var/www/data:/var/www/source go run ./src
 curl -X POST http://127.0.0.1:8080/symlink \
   -H 'Content-Type: application/json' \
   -d '{"src":"/var/www/source/movie.mkv","dist":"/var/www/data","name":"movie.mkv"}'
@@ -56,6 +56,14 @@ The API creates an absolute symlink at `dist/name` that points to `src`. For
 nginx to serve it, `src` and `dist` must both be visible in the nginx container
 or host namespace, and the nginx worker user must have permission to traverse
 and read the target path.
+
+`src` and `dist` must both lie inside one of the allowed roots, after their
+symlinks are resolved. The roots come from `LINK_ROOTS`, separated by colons,
+and default to `/var/www/data`; add `/var/www/source` to `LINK_ROOTS` for the
+example above. The API runs as root in the image, so without this check any
+authenticated client could link files such as `/etc/nginx/.htpasswd` into the
+served tree, or create directories anywhere in the container. A path outside
+the roots is answered with `403 Forbidden`.
 
 The hardlink API uses the same request body at `/link-api/hardlink`. It creates
 a hard link at `dist/name`, so `src` must be a file on the same filesystem as
@@ -91,11 +99,17 @@ Fields:
 - `src`: required. Source file or directory path inside the container. For
   hardlinks, this must be a file.
 - `dist`: required. Destination directory path inside the container. It is
-  created when it does not exist.
+  created when it does not exist, with any missing parents. Each new directory
+  takes the permissions, and the owner, of the deepest directory that already
+  existed, so that nginx's worker user can still write in it: the API runs as
+  root, and a plain root-owned `0755` directory would refuse WebDAV `DELETE`,
+  `MOVE` and `PUT` inside it.
 - `name`: optional. Symlink name under `dist`. When omitted, the API uses the
   base name of `src`.
 
-The API returns `201 Created` when the symlink is created:
+The API returns `201 Created` when the symlink is created, `403 Forbidden` when
+`src` or `dist` is outside the allowed roots, and `400 Bad Request` for any
+other error:
 
 ```json
 {
