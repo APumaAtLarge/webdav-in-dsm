@@ -170,3 +170,31 @@ curl -X POST 'http://10.0.0.137:44433/link-api/register' \
 URL paths are not filesystem paths. With the current nginx `alias
 /var/www/data/`, a browser URL like `/BVID/example.mp4` maps to
 `/var/www/data/BVID/example.mp4` inside the container.
+
+## Random Files API
+
+`GET /link-api/{username}/random` uses the same Basic Auth as WebDAV. It
+recursively lists regular files under `/var/www/data/{username}/random`.
+File symlinks count when their targets are regular files inside `LINK_ROOTS`.
+Directory symlinks are skipped.
+
+```bash
+curl -u "$BASIC_AUTH_USER:$BASIC_AUTH_PASSWORD" \
+  'http://127.0.0.1:44433/link-api/alice/random'
+```
+
+```json
+{
+  "files": ["/alice/random/example.mp4", "/alice/random/subdir/clip%202.mp4"],
+  "total": 2
+}
+```
+
+`files` contains up to 300 distinct, randomly sampled WebDAV URLs. `total`
+counts every eligible file in the directory snapshot. An empty directory
+returns an empty `files` array. A missing directory returns `404`.
+
+The service caches the file list in memory for five minutes per username and
+draws a new sample on every request. Concurrent requests for the same expired
+list share one scan. File additions and removals appear after the next scan.
+When calling the Go service directly, use `GET /{username}/random`.

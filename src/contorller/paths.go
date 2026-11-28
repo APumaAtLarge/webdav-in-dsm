@@ -9,6 +9,8 @@ import (
 	"syscall"
 )
 
+const webDAVDataRoot = "/var/www/data"
+
 // errPathNotAllowed marks a src or dist outside every allowed root. The
 // handlers answer it with 403.
 var errPathNotAllowed = errors.New("path is outside the allowed roots")
@@ -28,7 +30,7 @@ func rootsFromList(list string) []string {
 		roots = append(roots, filepath.Clean(root))
 	}
 	if len(roots) == 0 {
-		roots = []string{"/var/www/data"}
+		roots = []string{webDAVDataRoot}
 	}
 	return roots
 }
