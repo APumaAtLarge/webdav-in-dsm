@@ -191,10 +191,11 @@ curl -u "$BASIC_AUTH_USER:$BASIC_AUTH_PASSWORD" \
 ```
 
 `files` contains up to 300 distinct WebDAV URLs. The sampler groups files by
-their first-level subdirectory under `random`, with one group for files
-directly under `random`. Each round visits the remaining groups in random
-order and picks one random file per group. If there are more than 300
-groups, it picks 300 distinct groups and takes one file from each.
+the directory that directly contains them, at any depth under `random`.
+For example, `library/a` and `library/b` are separate groups. Files directly
+under `random` form their own group. Each round visits the remaining groups
+in random order and picks one random file per group. If there are more than
+300 groups, it picks 300 distinct groups and takes one file from each.
 
 `total` counts every eligible file in the directory snapshot. An empty
 directory returns an empty `files` array. A missing directory returns `404`.

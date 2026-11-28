@@ -6,8 +6,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 )
@@ -45,8 +45,8 @@ func TestRandomFilesSamplesWithoutReplacement(t *testing.T) {
 	}
 }
 
-func TestSampleRandomFilesSpreadsAcrossTopLevelFolders(t *testing.T) {
-	files := []string{"root.txt", "small/subfolder/only.txt"}
+func TestSampleRandomFilesSpreadsAcrossNestedFolders(t *testing.T) {
+	files := []string{"root.txt", "large/branch.txt", "small/subfolder/only.txt"}
 	for i := 0; i < 1_000; i++ {
 		files = append(files, fmt.Sprintf("large/sub%d/%d.txt", i%2, i))
 	}
@@ -58,20 +58,18 @@ func TestSampleRandomFilesSpreadsAcrossTopLevelFolders(t *testing.T) {
 	if len(sample) != randomFileLimit {
 		t.Fatalf("got %d files, want %d", len(sample), randomFileLimit)
 	}
+	want := map[string]int{".": 1, "large": 1, "small/subfolder": 1, "large/sub0": 99, "large/sub1": 99, "medium": 99}
 	counts := make(map[string]int)
 	for i, file := range sample {
-		folder, _, nested := strings.Cut(file, "/")
-		if !nested {
-			folder = ""
-		}
+		folder := path.Dir(file)
 		counts[folder]++
-		if i < 4 && counts[folder] > 1 {
+		if i < len(want) && counts[folder] > 1 {
 			t.Errorf("first round repeats folder %q", folder)
 		}
 	}
-	for folder, want := range map[string]int{"": 1, "small": 1, "large": 149, "medium": 149} {
-		if counts[folder] != want {
-			t.Errorf("folder %q has %d results, want %d", folder, counts[folder], want)
+	for folder, count := range want {
+		if counts[folder] != count {
+			t.Errorf("folder %q has %d results, want %d", folder, counts[folder], count)
 		}
 	}
 }
@@ -79,13 +77,12 @@ func TestSampleRandomFilesSpreadsAcrossTopLevelFolders(t *testing.T) {
 func TestSampleRandomFilesPicksDistinctFoldersAboveLimit(t *testing.T) {
 	var files []string
 	for i := 0; i < randomFileLimit+10; i++ {
-		files = append(files, fmt.Sprintf("%d/a.txt", i), fmt.Sprintf("%d/b.txt", i))
+		files = append(files, fmt.Sprintf("shared/%d/nested/a.txt", i), fmt.Sprintf("shared/%d/nested/b.txt", i))
 	}
 	sample := sampleRandomFiles(groupRandomFiles(files))
 	folders := make(map[string]bool)
 	for _, file := range sample {
-		folder, _, _ := strings.Cut(file, "/")
-		folders[folder] = true
+		folders[path.Dir(file)] = true
 	}
 	if len(sample) != randomFileLimit || len(folders) != randomFileLimit {
 		t.Fatalf("got %d files from %d folders, want %d distinct folders", len(sample), len(folders), randomFileLimit)

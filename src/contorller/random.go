@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -211,10 +212,7 @@ func groupRandomFiles(files []string) randomFileSnapshot {
 	snapshot := randomFileSnapshot{total: len(files)}
 	positions := make(map[string]int)
 	for _, file := range files {
-		folder, _, nested := strings.Cut(file, "/")
-		if !nested {
-			folder = "" // Files directly in random share one group.
-		}
+		folder := path.Dir(file)
 		position, exists := positions[folder]
 		if !exists {
 			position = len(snapshot.groups)
