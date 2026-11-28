@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -41,6 +42,53 @@ func TestRandomFilesSamplesWithoutReplacement(t *testing.T) {
 				seen[file] = true
 			}
 		})
+	}
+}
+
+func TestSampleRandomFilesSpreadsAcrossTopLevelFolders(t *testing.T) {
+	files := []string{"root.txt", "small/subfolder/only.txt"}
+	for i := 0; i < 1_000; i++ {
+		files = append(files, fmt.Sprintf("large/sub%d/%d.txt", i%2, i))
+	}
+	for i := 0; i < 200; i++ {
+		files = append(files, fmt.Sprintf("medium/%d.txt", i))
+	}
+
+	sample := sampleRandomFiles(groupRandomFiles(files))
+	if len(sample) != randomFileLimit {
+		t.Fatalf("got %d files, want %d", len(sample), randomFileLimit)
+	}
+	counts := make(map[string]int)
+	for i, file := range sample {
+		folder, _, nested := strings.Cut(file, "/")
+		if !nested {
+			folder = ""
+		}
+		counts[folder]++
+		if i < 4 && counts[folder] > 1 {
+			t.Errorf("first round repeats folder %q", folder)
+		}
+	}
+	for folder, want := range map[string]int{"": 1, "small": 1, "large": 149, "medium": 149} {
+		if counts[folder] != want {
+			t.Errorf("folder %q has %d results, want %d", folder, counts[folder], want)
+		}
+	}
+}
+
+func TestSampleRandomFilesPicksDistinctFoldersAboveLimit(t *testing.T) {
+	var files []string
+	for i := 0; i < randomFileLimit+10; i++ {
+		files = append(files, fmt.Sprintf("%d/a.txt", i), fmt.Sprintf("%d/b.txt", i))
+	}
+	sample := sampleRandomFiles(groupRandomFiles(files))
+	folders := make(map[string]bool)
+	for _, file := range sample {
+		folder, _, _ := strings.Cut(file, "/")
+		folders[folder] = true
+	}
+	if len(sample) != randomFileLimit || len(folders) != randomFileLimit {
+		t.Fatalf("got %d files from %d folders, want %d distinct folders", len(sample), len(folders), randomFileLimit)
 	}
 }
 

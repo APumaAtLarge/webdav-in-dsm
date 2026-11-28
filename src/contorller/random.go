@@ -30,9 +30,14 @@ type randomFileCache struct {
 
 type randomFileList struct {
 	ready     chan struct{}
-	files     []string
+	snapshot  randomFileSnapshot
 	err       error
 	expiresAt time.Time // Zero while the scan is in progress.
+}
+
+type randomFileSnapshot struct {
+	groups [][]string
+	total  int
 }
 
 type randomFilesResponse struct {
@@ -57,7 +62,7 @@ func (cache *randomFileCache) serveHTTP(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	files, err := cache.files(r.Context(), username)
+	snapshot, err := cache.snapshot(r.Context(), username)
 	if r.Context().Err() != nil {
 		return
 	}
@@ -71,7 +76,7 @@ func (cache *randomFileCache) serveHTTP(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	sample := sampleRandomFiles(files)
+	sample := sampleRandomFiles(snapshot)
 	prefix := "/" + username + "/random/"
 	if username == "api" || username == "link-api" {
 		// Nginx reserves these prefixes. Its /api/ alias also serves files.
@@ -81,10 +86,10 @@ func (cache *randomFileCache) serveHTTP(w http.ResponseWriter, r *http.Request) 
 		fileURL := url.URL{Path: prefix + file}
 		sample[i] = fileURL.EscapedPath()
 	}
-	writeJSON(w, http.StatusOK, randomFilesResponse{Files: sample, Total: len(files)})
+	writeJSON(w, http.StatusOK, randomFilesResponse{Files: sample, Total: snapshot.total})
 }
 
-func (cache *randomFileCache) files(ctx context.Context, username string) ([]string, error) {
+func (cache *randomFileCache) snapshot(ctx context.Context, username string) (randomFileSnapshot, error) {
 	cache.mu.Lock()
 	now := time.Now()
 	if !now.Before(cache.nextSweep) {
@@ -99,25 +104,29 @@ func (cache *randomFileCache) files(ctx context.Context, username string) ([]str
 		cache.mu.Unlock()
 		select {
 		case <-list.ready:
-			return list.files, list.err
+			return list.snapshot, list.err
 		case <-ctx.Done():
-			return nil, ctx.Err()
+			return randomFileSnapshot{}, ctx.Err()
 		}
 	}
 	list := &randomFileList{ready: make(chan struct{})}
 	cache.lists[username] = list
 	cache.mu.Unlock()
 
-	list.files, list.err = scanRandomFiles(cache.dataRoot, username)
+	files, err := scanRandomFiles(cache.dataRoot, username)
+	if err == nil {
+		list.snapshot = groupRandomFiles(files)
+	}
+	list.err = err
 	cache.mu.Lock()
-	if list.err != nil {
+	if err != nil {
 		delete(cache.lists, username)
 	} else {
 		list.expiresAt = time.Now().Add(randomFileTTL)
 	}
 	close(list.ready)
 	cache.mu.Unlock()
-	return list.files, list.err
+	return list.snapshot, err
 }
 
 func scanRandomFiles(dataRoot, username string) ([]string, error) {
@@ -198,27 +207,89 @@ func randomFileSymlink(dir *os.File, entry os.DirEntry) bool {
 	return err == nil && info.Mode().IsRegular()
 }
 
-func sampleRandomFiles(files []string) []string {
-	count := len(files)
+func groupRandomFiles(files []string) randomFileSnapshot {
+	snapshot := randomFileSnapshot{total: len(files)}
+	positions := make(map[string]int)
+	for _, file := range files {
+		folder, _, nested := strings.Cut(file, "/")
+		if !nested {
+			folder = "" // Files directly in random share one group.
+		}
+		position, exists := positions[folder]
+		if !exists {
+			position = len(snapshot.groups)
+			positions[folder] = position
+			snapshot.groups = append(snapshot.groups, nil)
+		}
+		snapshot.groups[position] = append(snapshot.groups[position], file)
+	}
+	return snapshot
+}
+
+func sampleRandomFiles(snapshot randomFileSnapshot) []string {
+	count := snapshot.total
 	if count > randomFileLimit {
 		count = randomFileLimit
 	}
-	sample := make([]string, count)
-	// A partial Fisher–Yates shuffle stores only the swapped positions.
-	swaps := make(map[int]int, count)
-	for i := range sample {
-		last := len(files) - 1 - i
-		pick := rand.Intn(last + 1)
-		index, ok := swaps[pick]
-		if !ok {
-			index = pick
+	groupCount := len(snapshot.groups)
+	if groupCount > count {
+		groupCount = count
+	}
+
+	type groupSample struct {
+		files []string
+		order randomIndices
+	}
+	groups := make([]groupSample, groupCount)
+	groupOrder := randomIndices{remaining: len(snapshot.groups)}
+	for i := range groups {
+		files := snapshot.groups[groupOrder.take()]
+		groups[i] = groupSample{files: files, order: randomIndices{remaining: len(files)}}
+	}
+
+	sample := make([]string, 0, count)
+	for len(groups) > 0 {
+		active := groups[:0]
+		for i := range groups {
+			group := &groups[i]
+			sample = append(sample, group.files[group.order.take()])
+			if len(sample) == count {
+				return sample
+			}
+			if group.order.remaining > 0 {
+				active = append(active, *group)
+			}
 		}
-		sample[i] = files[index]
-		tail, ok := swaps[last]
-		if !ok {
-			tail = last
-		}
-		swaps[pick] = tail
+		groups = active
+		rand.Shuffle(len(groups), func(i, j int) { groups[i], groups[j] = groups[j], groups[i] })
 	}
 	return sample
+}
+
+// randomIndices draws without replacement using a partial Fisher–Yates shuffle.
+type randomIndices struct {
+	remaining int
+	swaps     map[int]int
+}
+
+func (indices *randomIndices) take() int {
+	indices.remaining--
+	last := indices.remaining
+	pick := rand.Intn(last + 1)
+	index, exists := indices.swaps[pick]
+	if !exists {
+		index = pick
+	}
+	if pick != last {
+		tail, exists := indices.swaps[last]
+		if !exists {
+			tail = last
+		}
+		if indices.swaps == nil {
+			indices.swaps = make(map[int]int)
+		}
+		indices.swaps[pick] = tail
+	}
+	delete(indices.swaps, last)
+	return index
 }

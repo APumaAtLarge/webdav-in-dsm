@@ -190,9 +190,14 @@ curl -u "$BASIC_AUTH_USER:$BASIC_AUTH_PASSWORD" \
 }
 ```
 
-`files` contains up to 300 distinct, randomly sampled WebDAV URLs. `total`
-counts every eligible file in the directory snapshot. An empty directory
-returns an empty `files` array. A missing directory returns `404`.
+`files` contains up to 300 distinct WebDAV URLs. The sampler groups files by
+their first-level subdirectory under `random`, with one group for files
+directly under `random`. Each round visits the remaining groups in random
+order and picks one random file per group. If there are more than 300
+groups, it picks 300 distinct groups and takes one file from each.
+
+`total` counts every eligible file in the directory snapshot. An empty
+directory returns an empty `files` array. A missing directory returns `404`.
 
 The service caches the file list in memory for five minutes per username and
 draws a new sample on every request. Concurrent requests for the same expired
